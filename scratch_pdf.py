@@ -1,13 +1,26 @@
 
 from pathlib import Path
-
+import os
+import openai
+from dotenv import load_dotenv
 import pymupdf4llm
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_text_splitters import MarkdownHeaderTextSplitter
 import chromadb
 
 PDF_PATH = "data/raw_pdfs/2024_Apple.pdf"
 MD_PATH = "data/markdown/2024_Apple.md"
 PAGES = list(range(13, 23))  # the financial statements section
+
+load_dotenv()
+
+if "OPENAI_API_KEY" not in os.environ:
+    raise ValueError("OPENAI_API_KEY not found in environment variables. Please set it in your .env file.")
+
+openai.api_key = os.getenv("OPENAI_API_KEY")
+
+openai_client = openai.OpenAI(api_key=openai.api_key)
+model = "gpt-4o"
 
 
 md_file = Path(MD_PATH)
@@ -23,13 +36,32 @@ else:
 
 
 splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
+header_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("#", "section")])
 
-docs = splitter.create_documents(
-    [markdown],
-    metadatas=[{"company": "Apple", "year": 2024, "source": "2024_Apple.pdf"}],
-)
+sections = header_splitter.split_text(markdown)
 
-print(f"Number of chunks: {len(docs)}")
+docs = splitter.split_documents(sections)
+
+print(f"Section count: {len(sections)}")
+print(f"Document count: {len(docs)}")
+
+# Prepend context to each chunk so that the model has a better chance of answering questions correctly.
+COMPANY = "Apple"
+YEAR = 2024
+SOURCE = "2024_Apple.pdf"
+
+for doc in docs:
+    # headings come through as "**CONSOLIDATED STATEMENTS OF OPERATIONS**"
+    section = doc.metadata.get("section", "").replace("*", "").strip()
+
+    context_line = f"{COMPANY} Inc. {YEAR} Form 10-K - {section}"
+    doc.page_content = f"{context_line}\n\n{doc.page_content}"
+
+    doc.metadata["company"] = COMPANY
+    doc.metadata["year"] = YEAR
+    doc.metadata["source"] = SOURCE
+
+print(docs[10].page_content[:200])
 
 
 client = chromadb.PersistentClient(path="data/chroma")
@@ -47,17 +79,48 @@ collection.upsert(
 print(f"Number of documents in the collection: {collection.count()}")
 
 
-# Search the collection
-query = "What were Apple's total net sales in 2024?"
-results = collection.query(query_texts=[query], n_results=3)
+SYSTEM_PROMPT = """You are a financial analyst assistant.
 
-print(f"\nQuery: {query}")
+Answer using ONLY the context provided by the user. Quote figures exactly as
+they appear - do not calculate, estimate, or infer numbers.
 
-for i, text in enumerate(results["documents"][0]):
-    chunk_id = results["ids"][0][i]
-    distance = results["distances"][0][i]
+If the context does not contain the answer, reply exactly:
+"That is not stated in the provided context."
+"""
 
-    # FIX 3: show the id and distance, not just the text.
-    # distance is a distance, so lower means a better match.
-    print(f"\nResult {i + 1}:  id={chunk_id}  distance={distance:.3f}")
-    print(text[:300])
+# Ask function
+
+
+def ask(question, n_results=8):
+    results = collection.query(query_texts=[question], n_results=n_results)
+
+    blocks = []
+    for cid, text, meta in zip(
+        results["ids"][0], results["documents"][0], results["metadatas"][0]
+    ):
+        blocks.append(f"[{cid} | {meta['company']} {meta['year']}]\n{text}")
+
+    context = "\n\n---\n\n".join(blocks)
+    prompt = f"Context:\n\n{context}\n\n---\n\nQuestion: {question}"
+
+    response = openai_client.responses.create(
+    model=model,
+    max_output_tokens=16000,
+    instructions=SYSTEM_PROMPT,   # system prompt goes here
+    input=[{"role": "user", "content": prompt}],
+)
+
+    answer = response.output_text
+    return answer, results["ids"][0]
+
+
+for q in [
+    "What were Apple's total net sales in 2024?",
+    "What is Apple's 2025 revenue forecast?",
+    "What was Tesla's net income?",
+]:
+    answer, ids = ask(q)
+    print(f"\nQ: {q}")
+    print(f"   retrieved: {ids}")
+    print(f"   A: {answer}")
+
