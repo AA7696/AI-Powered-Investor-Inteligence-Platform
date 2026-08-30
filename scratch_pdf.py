@@ -1,8 +1,6 @@
 """Milestone 5, step 1: the same program, reorganised into functions."""
 
-from pathlib import Path
 import openai
-import pymupdf4llm
 import chromadb
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
@@ -10,6 +8,7 @@ from langchain_text_splitters import (
 )
 
 from config import settings
+from ingestion.pdf_to_markdown import load_markdown
 
 
 openai_client = openai.OpenAI()
@@ -26,19 +25,6 @@ If the context does not contain the answer, reply exactly:
 
 # ---------------------------------------------------------------- ingestion
 
-def load_markdown(pdf_path, md_path, pages):
-    """Convert the PDF to markdown, or read it back if we already did that."""
-    md_file = Path(md_path)
-
-    if md_file.exists():
-        print("Loaded markdown from cache")
-        return md_file.read_text(encoding="utf-8")
-
-    markdown = pymupdf4llm.to_markdown(pdf_path, pages=pages)
-    md_file.parent.mkdir(parents=True, exist_ok=True)
-    md_file.write_text(markdown, encoding="utf-8")
-    print("Converted the PDF and saved the markdown")
-    return markdown
 
 
 def chunk_markdown(markdown, company, year, source):
