@@ -1,14 +1,13 @@
 """Milestone 5, step 1: the same program, reorganised into functions."""
 
-import openai
 
 from config import settings
 from ingestion.pdf_to_markdown import load_markdown
 from ingestion.chunker import chunk_markdown
 from vectorstore.chroma_store import get_collection, upsert_chunks, search 
+from llm.openai_client import get_client, complete
 
 
-openai_client = openai.OpenAI()
 
 SYSTEM_PROMPT = """You are a financial analyst assistant.
 
@@ -24,7 +23,7 @@ If the context does not contain the answer, reply exactly:
 
 # ---------------------------------------------------------------------- rag
 
-def ask(collection, question, n_results=8):
+def ask(llm_client, collection, question, n_results=8):
     """Retrieve context, ask the model, return the answer and the chunks used."""
     results = search(collection, question, n_results)
 
@@ -37,12 +36,7 @@ def ask(collection, question, n_results=8):
     context = "\n\n---\n\n".join(blocks)
     prompt = f"Context:\n\n{context}\n\n---\n\nQuestion: {question}"
 
-    response = openai_client.responses.create(
-        model=settings.MODEL,
-        max_output_tokens=16000,
-        instructions=SYSTEM_PROMPT,
-        input=[{"role": "user", "content": prompt}],
-    )
+    response = complete(llm_client, settings.MODEL, SYSTEM_PROMPT, prompt)
 
     return response.output_text, results["ids"][0]
 
@@ -56,6 +50,8 @@ def main():
     collection = get_collection(settings.CHROMA_PATH, settings.COLLECTION_NAME)
     upsert_chunks(collection, docs, settings.COMPANY, settings.YEAR)
 
+    llm_client = get_client()
+
     questions = [
         "What were Apple's total net sales in 2024?",
         "What is Apple's 2025 revenue forecast?",
@@ -63,7 +59,7 @@ def main():
     ]
 
     for question in questions:
-        answer, ids = ask(collection, question)
+        answer, ids = ask(llm_client, collection, question)
         print(f"\nQ: {question}")
         print(f"   retrieved: {ids}")
         print(f"   A: {answer}")
