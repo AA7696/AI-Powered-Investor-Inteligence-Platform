@@ -1,41 +1,16 @@
 """Milestone 5, step 1: the same program, reorganised into functions."""
 
 from pathlib import Path
-import os
-
 import openai
 import pymupdf4llm
 import chromadb
-from dotenv import load_dotenv
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
 )
 
-# ----------------------------------------------------------------- settings
+from config import settings
 
-PDF_PATH = "data/raw_pdfs/2024_Apple.pdf"
-MD_PATH = "data/markdown/2024_Apple.md"
-PAGES = list(range(13, 23))  # the financial statements section
-
-COMPANY = "Apple"
-YEAR = 2024
-SOURCE = "2024_Apple.pdf"
-
-CHUNK_SIZE = 1000
-CHUNK_OVERLAP = 200
-
-CHROMA_PATH = "data/chroma"
-COLLECTION_NAME = "filings"
-
-MODEL = "gpt-4o"
-
-load_dotenv()
-
-if "OPENAI_API_KEY" not in os.environ:
-    raise ValueError(
-        "OPENAI_API_KEY not found in environment variables. Please set it in your .env file."
-    )
 
 openai_client = openai.OpenAI()
 
@@ -70,7 +45,7 @@ def chunk_markdown(markdown, company, year, source):
     """Split the markdown into chunks, each with a context line and metadata."""
     header_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("#", "section")])
     char_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
+        chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP
     )
 
     sections = header_splitter.split_text(markdown)
@@ -131,7 +106,7 @@ def ask(collection, question, n_results=8):
     prompt = f"Context:\n\n{context}\n\n---\n\nQuestion: {question}"
 
     response = openai_client.responses.create(
-        model=MODEL,
+        model=settings.MODEL,
         max_output_tokens=16000,
         instructions=SYSTEM_PROMPT,
         input=[{"role": "user", "content": prompt}],
@@ -143,11 +118,11 @@ def ask(collection, question, n_results=8):
 # --------------------------------------------------------------------- main
 
 def main():
-    markdown = load_markdown(PDF_PATH, MD_PATH, PAGES)
-    docs = chunk_markdown(markdown, COMPANY, YEAR, SOURCE)
+    markdown = load_markdown(settings.PDF_PATH, settings.MD_PATH, settings.PAGES)
+    docs = chunk_markdown(markdown, settings.COMPANY, settings.YEAR, settings.SOURCE)
 
-    collection = get_collection(CHROMA_PATH, COLLECTION_NAME)
-    store_chunks(collection, docs, COMPANY, YEAR)
+    collection = get_collection(settings.CHROMA_PATH, settings.COLLECTION_NAME)
+    store_chunks(collection, docs, settings.COMPANY, settings.YEAR)
 
     questions = [
         "What were Apple's total net sales in 2024?",
