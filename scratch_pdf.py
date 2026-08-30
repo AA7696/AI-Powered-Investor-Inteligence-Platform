@@ -1,44 +1,11 @@
-"""Milestone 5, step 1: the same program, reorganised into functions."""
-
 
 from config import settings
 from ingestion.pdf_to_markdown import load_markdown
 from ingestion.chunker import chunk_markdown
-from vectorstore.chroma_store import get_collection, upsert_chunks, search 
-from llm.openai_client import get_client, complete
+from vectorstore.chroma_store import get_collection, upsert_chunks
+from llm.openai_client import get_client
+from rag.qa import ask
 
-
-
-SYSTEM_PROMPT = """You are a financial analyst assistant.
-
-Answer using ONLY the context provided by the user. Quote figures exactly as
-they appear - do not calculate, estimate, or infer numbers.
-
-If the context does not contain the answer, reply exactly:
-"That is not stated in the provided context."
-"""
-
-
-
-
-# ---------------------------------------------------------------------- rag
-
-def ask(llm_client, collection, question, n_results=8):
-    """Retrieve context, ask the model, return the answer and the chunks used."""
-    results = search(collection, question, n_results)
-
-    blocks = []
-    for cid, text, meta in zip(
-        results["ids"][0], results["documents"][0], results["metadatas"][0]
-    ):
-        blocks.append(f"[{cid} | {meta['company']} {meta['year']}]\n{text}")
-
-    context = "\n\n---\n\n".join(blocks)
-    prompt = f"Context:\n\n{context}\n\n---\n\nQuestion: {question}"
-
-    response = complete(llm_client, settings.MODEL, SYSTEM_PROMPT, prompt)
-
-    return response.output_text, results["ids"][0]
 
 
 # --------------------------------------------------------------------- main
@@ -59,7 +26,7 @@ def main():
     ]
 
     for question in questions:
-        answer, ids = ask(llm_client, collection, question)
+        answer, ids = ask(collection=collection, llm_client=llm_client, model=settings.MODEL, question=question)
         print(f"\nQ: {question}")
         print(f"   retrieved: {ids}")
         print(f"   A: {answer}")
