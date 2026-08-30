@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Investor Intelligence Platform</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="shell">
+
+    <!-- ============ LEFT SIDEBAR ============ -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-mark">II</div>
+            <div class="brand-name">Investor Intel</div>
+        </div>
+
+        <!-- The dropzone is a label wrapping a hidden file input, so clicking
+             anywhere on it opens the file picker. -->
+        <label class="dropzone" id="dropzone">
+            <span class="dropzone-icon">&#8593;</span>
+            <div class="dropzone-title">Ingest Report</div>
+            <div class="dropzone-hint">Drag &amp; drop or browse PDF</div>
+            <input type="file" id="fileInput" accept=".pdf" hidden>
+        </label>
+
+        <div class="upload-status" id="uploadStatus"></div>
+
+        <div class="side-note">
+            Name files like <strong>2024_Apple.pdf</strong> so the company and
+            year are detected automatically.
+        </div>
+    </aside>
+
+    <!-- ============ MAIN COLUMN ============ -->
+    <main class="main">
+        <div class="page-head">
+            <h1 class="page-title">AI-Powered Investor Intelligence Platform</h1>
+            <p class="page-sub">Corporate insights and KPI extraction from annual reports</p>
+        </div>
+
+        {% if not metrics %}
+            <!-- Nothing ingested yet -->
+            <div class="empty">
+                <h2>No filings ingested yet</h2>
+                <p>Upload a PDF on the left, or run <code>python ingest.py</code> then <code>python extract.py</code>.</p>
+            </div>
+        {% else %}
+
+            <!-- Jinja2 lets us define a reusable snippet with `macro`.
+                 One macro renders one KPI card for every company. -->
+            {% macro card(label, desc, field, icon, colour, unit) %}
+                <div class="card">
+                    <div class="card-head">
+                        <div>
+                            <div class="card-label">{{ label }}</div>
+                            <div class="card-desc">{{ desc }}</div>
+                        </div>
+                        <div class="card-icon accent-{{ colour }}">{{ icon }}</div>
+                    </div>
+
+                    {% set values = metrics | map(attribute=field) | select("defined") | reject("none") | list %}
+                    {% set peak = values | max if values else 0 %}
+
+                    {% for row in metrics %}
+                        <div class="entry">
+                            <div class="entry-top">
+                                <span class="tag">{{ row.company[:2] | upper }}</span>
+                                <span class="entry-name">{{ row.company }} ({{ row.year }})</span>
+                                <span class="entry-value">
+                                    {% if row[field] is none %}
+                                        &ndash;
+                                    {% elif unit == "usd" %}
+                                        {{ "{:,}".format(row[field]) }}
+                                    {% else %}
+                                        ${{ "%.2f" | format(row[field]) }}
+                                    {% endif %}
+                                </span>
+                            </div>
+                            <div class="bar">
+                                {# width is applied by the script at the bottom, from data-pct #}
+                                <div class="bar-fill accent-{{ colour }}" data-pct="{{ (row[field] / peak * 100) | round(1) if row[field] and peak else 0 }}"></div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endmacro %}
+
+            <div class="cards">
+                {# Pass real characters, not HTML entities - Jinja escapes variables,
+                   so "&#9650;" would render as literal text instead of an arrow. #}
+                {{ card("Revenue",          "Total company revenue",      "revenue",                  "$", "emerald", "usd") }}
+                {{ card("Net Income",       "Profit after all expenses",  "net_income",               "▲", "blue",    "usd") }}
+                {{ card("Operating Income", "Earnings from operations",   "operating_income",         "◈", "amber",   "usd") }}
+                {{ card("Gross Margin",     "Revenue less cost of sales", "gross_margin",             "◧", "violet",  "usd") }}
+                {{ card("Cost of Sales",    "Direct cost of revenue",     "cost_of_sales",            "▤", "cyan",    "usd") }}
+                {{ card("R&D Spend",        "Research and development",   "research_and_development", "✦", "rose",    "usd") }}
+                {{ card("EPS Basic",        "Basic earnings per share",   "eps_basic",                "◆", "emerald", "eps") }}
+                {{ card("EPS Diluted",      "Diluted earnings per share", "eps_diluted",              "◇", "blue",    "eps") }}
+            </div>
+
+            <p class="page-sub" style="margin-top:18px; text-align:left;">
+                Figures in USD millions, as reported. Bars compare companies within each metric.
+            </p>
+        {% endif %}
+    </main>
+
+    <!-- ============ RIGHT CHAT PANEL ============ -->
+    <aside class="chat">
+        <div class="chat-head">
+            <div class="chat-avatar">&#9788;</div>
+            <div>
+                <div class="chat-title">AI Analyst</div>
+                <div class="chat-sub">Ask about your financial data</div>
+            </div>
+        </div>
+
+        <div class="chat-log" id="chatLog">
+            <div class="msg msg-bot">
+                Hello. Ask me anything about the ingested reports &mdash; revenue,
+                margins, risks, or growth drivers. I answer only from the filings.
+            </div>
+        </div>
+
+        <form class="chat-form" id="chatForm">
+            <input class="chat-input" id="chatInput" autocomplete="off"
+                   placeholder="What were Apple's total net sales in 2024?">
+            <button class="chat-send" id="chatSend" type="submit">Ask</button>
+        </form>
+    </aside>
+
+</div>
+
+<script>
+// ------------------------------------------------------------- bar widths
+
+// The bar widths come from the template as data-pct. Setting them here keeps
+// Jinja out of the CSS, which stops the editor flagging false errors.
+document.querySelectorAll(".bar-fill").forEach(el => {
+    el.style.width = el.dataset.pct + "%";
+});
+
+// ---------------------------------------------------------------- upload
+
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const uploadStatus = document.getElementById("uploadStatus");
+
+// Highlight the dropzone while a file is dragged over it.
+["dragenter", "dragover"].forEach(evt =>
+    dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+    })
+);
+["dragleave", "drop"].forEach(evt =>
+    dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+    })
+);
+
+dropzone.addEventListener("drop", e => {
+    if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) uploadFile(fileInput.files[0]);
+});
+
+async function uploadFile(file) {
+    uploadStatus.className = "upload-status";
+    uploadStatus.textContent = "Processing " + file.name + "... this can take a minute.";
+
+    const body = new FormData();
+    body.append("file", file);
+
+    try {
+        const res = await fetch("/api/upload", { method: "POST", body });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.detail || "Upload failed");
+
+        uploadStatus.className = "upload-status ok";
+        uploadStatus.textContent = data.company + " " + data.year + " ingested (" + data.chunks + " chunks). Reloading...";
+
+        // Reload so the new row appears in the cards.
+        setTimeout(() => location.reload(), 1200);
+    } catch (err) {
+        uploadStatus.className = "upload-status error";
+        uploadStatus.textContent = err.message;
+    }
+}
+
+// ------------------------------------------------------------------ chat
+
+const chatForm = document.getElementById("chatForm");
+const chatInput = document.getElementById("chatInput");
+const chatSend = document.getElementById("chatSend");
+const chatLog = document.getElementById("chatLog");
+
+function addMessage(text, who) {
+    const div = document.createElement("div");
+    div.className = "msg msg-" + who;
+    div.textContent = text;
+    chatLog.appendChild(div);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    return div;
+}
+
+chatForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const question = chatInput.value.trim();
+    if (!question) return;
+
+    addMessage(question, "user");
+    chatInput.value = "";
+    chatSend.disabled = true;
+
+    // A placeholder bubble with animated dots while we wait.
+    const pending = addMessage("", "bot");
+    pending.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+
+    try {
+        const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Request failed");
+
+        pending.textContent = data.answer;
+
+        // Show which chunks produced the answer - the retrieval-debugging
+        // habit, built into the interface.
+        if (data.sources && data.sources.length) {
+            const details = document.createElement("details");
+            details.className = "sources";
+            const summary = document.createElement("summary");
+            summary.textContent = "Sources (" + data.sources.length + ")";
+            details.appendChild(summary);
+            data.sources.forEach(id => {
+                const span = document.createElement("span");
+                span.className = "source-id";
+                span.textContent = id;
+                details.appendChild(span);
+            });
+            pending.appendChild(details);
+        }
+    } catch (err) {
+        pending.textContent = "Error: " + err.message;
+    } finally {
+        chatSend.disabled = false;
+        chatLog.scrollTop = chatLog.scrollHeight;
+    }
+});
+</script>
+
+</body>
+</html>
