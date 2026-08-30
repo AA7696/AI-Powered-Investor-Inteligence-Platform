@@ -2,13 +2,10 @@
 
 import openai
 import chromadb
-from langchain_text_splitters import (
-    MarkdownHeaderTextSplitter,
-    RecursiveCharacterTextSplitter,
-)
 
 from config import settings
 from ingestion.pdf_to_markdown import load_markdown
+from ingestion.chunker import chunk_markdown
 
 
 openai_client = openai.OpenAI()
@@ -21,36 +18,6 @@ they appear - do not calculate, estimate, or infer numbers.
 If the context does not contain the answer, reply exactly:
 "That is not stated in the provided context."
 """
-
-
-# ---------------------------------------------------------------- ingestion
-
-
-
-def chunk_markdown(markdown, company, year, source):
-    """Split the markdown into chunks, each with a context line and metadata."""
-    header_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=[("#", "section")])
-    char_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=settings.CHUNK_SIZE, chunk_overlap=settings.CHUNK_OVERLAP
-    )
-
-    sections = header_splitter.split_text(markdown)
-    docs = char_splitter.split_documents(sections)
-
-    for doc in docs:
-        # headings arrive as "**CONSOLIDATED STATEMENTS OF OPERATIONS**"
-        section = doc.metadata.get("section", "").replace("*", "").strip()
-
-        context_line = f"{company} Inc. {year} Form 10-K - {section}"
-        doc.page_content = f"{context_line}\n\n{doc.page_content}"
-
-        doc.metadata["company"] = company
-        doc.metadata["year"] = year
-        doc.metadata["source"] = source
-
-    print(f"Section count: {len(sections)}")
-    print(f"Document count: {len(docs)}")
-    return docs
 
 
 # -------------------------------------------------------------- vectorstore
@@ -105,7 +72,7 @@ def ask(collection, question, n_results=8):
 
 def main():
     markdown = load_markdown(settings.PDF_PATH, settings.MD_PATH, settings.PAGES)
-    docs = chunk_markdown(markdown, settings.COMPANY, settings.YEAR, settings.SOURCE)
+    docs = chunk_markdown(markdown, settings.COMPANY, settings.YEAR, settings.SOURCE, settings.CHUNK_SIZE, settings.CHUNK_OVERLAP)
 
     collection = get_collection(settings.CHROMA_PATH, settings.COLLECTION_NAME)
     store_chunks(collection, docs, settings.COMPANY, settings.YEAR)
