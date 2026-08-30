@@ -8,6 +8,7 @@ from config import settings
 from llm.openai_client import get_client
 from vectorstore.chroma_store import get_collection
 from routes.chat import router as chat_router      # with the other imports
+from routes.metrics import router as metrics_router
 
 
 
@@ -32,6 +33,7 @@ app = FastAPI(
 )
 
 app.include_router(chat_router, prefix="/api", tags=["Chat"])  
+app.include_router(metrics_router, prefix="/api", tags=["Metrics"])  # Include the metrics router
 
 
 @app.get("/health")

@@ -5,3 +5,4 @@ __pycache__/
 data/raw_pdfs/
 data/markdown/
 data/chroma/
+data/metrics.db
