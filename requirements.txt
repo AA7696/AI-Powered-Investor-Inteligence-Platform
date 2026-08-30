@@ -3,4 +3,6 @@ langchain-text-splitters
 chromadb
 openai
 python-dotenv
+fastapi
+uvicorn
 
