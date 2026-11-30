@@ -18,7 +18,7 @@ def main():
 
     for question in QUESTIONS:
         answer, ids = ask(collection, llm_client, settings.MODEL, question)
-        print(f"\nQ: {question}")
+        print(f"\nQuestion: {question}")
         print(f"   retrieved: {ids}")
         print(f"   A: {answer}")
 
